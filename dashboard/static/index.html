@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bambu Lab H3C · 办公打样看板</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
+          <path d="M5 4h5v16H5V4Zm9 0h5v9l-5 3V4Zm0 13 5-3v6h-5v-3Z" fill="currentColor"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">BAMBU LAB H3C <span class="brand-sep">·</span> 办公打样看板</div>
+        <div class="brand-sub">CLI-first 切片队列 · SwapTek™ 9 独立头 · AMS 3H 耗材槽</div>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="connBadge" class="conn-pill offline" type="button" title="查看局域网接入说明">
+        <span class="conn-dot"></span>
+        <span id="connLabel">未连接实机 · 本地配置模式</span>
+      </button>
+      <label class="btn btn-secondary" for="uploadInput">
+        <span>+ 上传模型</span>
+      </label>
+      <input id="uploadInput" type="file" accept=".step,.stp,.stl,.3mf" hidden />
+      <button id="refreshBtn" class="btn btn-ghost" type="button">刷新</button>
+      <span id="pollIndicator" class="poll-tag">每 3s 自动同步</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- KPI Strip -->
+    <section class="kpi-grid" aria-label="关键指标">
+      <div class="kpi-card">
+        <div class="kpi-label">本地模型库</div>
+        <div class="kpi-value" id="kpiModels">—</div>
+        <div class="kpi-meta">.step / .stl / .3mf</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">活跃任务队列</div>
+        <div class="kpi-value" id="kpiQueue">—</div>
+        <div class="kpi-meta" id="kpiQueueBreakdown">待打 — · 打印中 — · 完成 —</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">队列预估耗时</div>
+        <div class="kpi-value" id="kpiTime">—</div>
+        <div class="kpi-meta">含 H3C 启停与校准时间</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">队列预估耗材</div>
+        <div class="kpi-value" id="kpiWeight">—</div>
+        <div class="kpi-meta">按实测密度实时统计</div>
+      </div>
+    </section>
+
+    <!-- Print Queue / Kanban Board -->
+    <section class="section">
+      <div class="section-head">
+        <h2>切片与打样队列</h2>
+        <span class="section-hint">命令行运行 <code>scripts/slice_h3c.py</code> 会自动同步到此处</span>
+      </div>
+      <div class="kanban" id="kanbanBoard">
+        <div class="kanban-col" data-stage="slicing">
+          <div class="col-head"><span>切片中</span><span class="col-count" id="cnt-slicing">0</span></div>
+          <div class="col-body" id="col-slicing"></div>
+        </div>
+        <div class="kanban-col" data-stage="ready">
+          <div class="col-head"><span>已切片待打</span><span class="col-count" id="cnt-ready">0</span></div>
+          <div class="col-body" id="col-ready"></div>
+        </div>
+        <div class="kanban-col" data-stage="printing">
+          <div class="col-head"><span>打印中</span><span class="col-count" id="cnt-printing">0</span></div>
+          <div class="col-body" id="col-printing"></div>
+        </div>
+        <div class="kanban-col" data-stage="done">
+          <div class="col-head"><span>已完成</span><span class="col-count" id="cnt-done">0</span></div>
+          <div class="col-body" id="col-done"></div>
+        </div>
+      </div>
+      <div id="failedStrip" class="failed-strip" hidden>
+        <div class="failed-head">失败任务</div>
+        <div id="col-failed" class="failed-list"></div>
+      </div>
+    </section>
+
+    <!-- Main Split: H3C Slots & Model Library -->
+    <section class="split-layout">
+      <!-- H3C Hardware & SwapTek 9-Tool / AMS 3H -->
+      <div class="panel">
+        <div class="section-head">
+          <h2>SwapTek™ 9 头 · AMS 3H 槽位</h2>
+          <span class="section-hint" id="loadedCountLabel">已装料 — / 9</span>
+        </div>
+
+        <div class="printer-banner" id="printerBanner">
+          <div class="printer-specs">
+            <div class="printer-name">Bambu Lab H3C <span class="badge badge-muted">330 × 320 × 325 mm</span></div>
+            <div class="printer-hint" id="printerHint">本地配置模式：点击任意槽位即可编辑喷嘴直径、耗材、颜色与余量。</div>
+          </div>
+          <div class="telemetry-row" id="telemetryRow">
+            <div class="tele-box"><span class="tele-k">喷嘴</span><span class="tele-v" id="teleNozzle">--°C</span></div>
+            <div class="tele-box"><span class="tele-k">热床</span><span class="tele-v" id="teleBed">--°C</span></div>
+            <div class="tele-box"><span class="tele-k">腔温</span><span class="tele-v" id="teleChamber">--°C</span></div>
+            <div class="tele-box"><span class="tele-k">进度</span><span class="tele-v" id="teleProg">--%</span></div>
+          </div>
+          <button id="openLanBtn" class="btn btn-secondary btn-sm" type="button">配置 LAN 接入</button>
+        </div>
+
+        <div class="slots-grid" id="slotsGrid"></div>
+      </div>
+
+      <!-- Model Library -->
+      <div class="panel">
+        <div class="section-head">
+          <h2>本地模型库</h2>
+          <span class="section-hint">点击「CLI 切片」直接调用 BambuStudio 无头切片</span>
+        </div>
+        <div class="models-grid" id="modelsGrid"></div>
+      </div>
+    </section>
+
+    <!-- CLI & AI Collaboration Footer -->
+    <section class="cli-card">
+      <div class="cli-head">
+        <div>
+          <h3>CLI & AI 协作命令</h3>
+          <p>在终端或通过 AI 运行以下命令，完成后任务与板面预览图将自动出现在本看板中。</p>
+        </div>
+        <button id="copyCliBtn" class="btn btn-ghost btn-sm" type="button">复制命令</button>
+      </div>
+      <pre class="cli-code" id="cliSnippet">python3 scripts/slice_h3c.py h3c_calibration_card.step --json --override sparse_infill_density=25%</pre>
+    </section>
+  </main>
+
+  <!-- CLI Slice Modal -->
+  <div id="sliceModal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="sliceModalTitle">
+      <div class="modal-head">
+        <h3 id="sliceModalTitle">CLI 切片配置</h3>
+        <button class="icon-close" type="button" data-close="sliceModal">×</button>
+      </div>
+      <form id="sliceForm" class="modal-body">
+        <div class="form-row">
+          <label>模型文件</label>
+          <input id="sliceModelInput" type="text" readonly class="input mono" />
+        </div>
+        <div class="form-row">
+          <label>快速选用 AMS 3H 槽位（自动填充喷嘴与耗材）</label>
+          <select id="sliceSlotSelect" class="input"></select>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label>喷嘴直径</label>
+            <select id="sliceNozzle" class="input"></select>
+          </div>
+          <div class="form-row">
+            <label>稀疏填充密度（可选覆盖）</label>
+            <input id="sliceInfill" type="text" placeholder="例如 25%" class="input" />
+          </div>
+        </div>
+        <div class="form-row">
+          <label>工艺预设（Process）</label>
+          <select id="sliceProcess" class="input"></select>
+        </div>
+        <div class="form-row">
+          <label>耗材预设（Filament）</label>
+          <select id="sliceFilament" class="input"></select>
+        </div>
+        <label class="checkbox-row">
+          <input id="sliceSupport" type="checkbox" />
+          <span>启用支撑（<code>enable_support=1</code>）</span>
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close="sliceModal">取消</button>
+          <button type="submit" class="btn btn-primary" id="sliceSubmitBtn">开始 CLI 切片</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Slot Edit Modal -->
+  <div id="slotModal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="slotModalTitle">
+      <div class="modal-head">
+        <h3 id="slotModalTitle">编辑槽位</h3>
+        <button class="icon-close" type="button" data-close="slotModal">×</button>
+      </div>
+      <form id="slotForm" class="modal-body">
+        <input id="slotIndex" type="hidden" />
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label>喷嘴直径</label>
+            <select id="slotNozzle" class="input">
+              <option value="0.2">0.2 mm</option>
+              <option value="0.4">0.4 mm</option>
+              <option value="0.6">0.6 mm</option>
+              <option value="0.8">0.8 mm</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label>耗材颜色</label>
+            <input id="slotColor" type="color" class="input input-color" />
+          </div>
+        </div>
+        <div class="form-row">
+          <label>耗材预设</label>
+          <select id="slotFilament" class="input"></select>
+        </div>
+        <div class="form-grid-2">
+          <label class="checkbox-row">
+            <input id="slotLoaded" type="checkbox" />
+            <span>已装料就绪</span>
+          </label>
+          <div class="form-row">
+            <label>余量 (%) <span id="slotPctLabel">0%</span></label>
+            <input id="slotPct" type="range" min="0" max="100" step="1" />
+          </div>
+        </div>
+        <div class="form-row">
+          <label>用途备注</label>
+          <input id="slotNote" type="text" class="input" placeholder="例如 哑光外观件 / 支撑界面料" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close="slotModal">取消</button>
+          <button type="submit" class="btn btn-primary">保存槽位</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Log Modal -->
+  <div id="logModal" class="modal-backdrop" hidden>
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="logModalTitle">
+      <div class="modal-head">
+        <h3 id="logModalTitle">任务日志</h3>
+        <button class="icon-close" type="button" data-close="logModal">×</button>
+      </div>
+      <div class="modal-body">
+        <pre id="logContent" class="log-pre"></pre>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close="logModal">关闭</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LAN Setup Modal -->
+  <div id="lanModal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="lanModalTitle">
+      <div class="modal-head">
+        <h3 id="lanModalTitle">接入办公室 H3C 实机（LAN + Developer Mode）</h3>
+        <button class="icon-close" type="button" data-close="lanModal">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-note">
+          当前看板运行在诚实的离线本地模式，不会伪造实机温度或进度。需要实时监控时，按以下 3 步开启局域网接入：
+        </p>
+        <ol class="setup-steps">
+          <li>在 H3C 触摸屏打开 <strong>Settings → LAN Only Mode + Developer Mode</strong>，记下局域网 IP、序列号与 8 位 Access Code。</li>
+          <li>复制项目根目录 <code>.env.example</code> 为 <code>.env</code> 并填入以下字段（<code>.env</code> 已被 Git 忽略）：</li>
+        </ol>
+        <pre class="cli-code">H3C_IP=192.168.1.xxx
+H3C_SERIAL=01P00Axxxxxxxx
+H3C_ACCESS_CODE=12345678</pre>
+        <p class="modal-note">
+          3. 在 Python 环境安装可选依赖 <code>paho-mqtt</code> 并重启 <code>python3 dashboard/server.py</code>，顶部状态灯会自动切换为实时 MQTT 连接。
+        </p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-primary" data-close="lanModal">知道了</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

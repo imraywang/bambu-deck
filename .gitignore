@@ -1,0 +1,8 @@
+out/
+*.gcode.3mf
+plate_*.gcode
+result.json
+dashboard/data/
+.env
+__pycache__/
+.DS_Store
